@@ -62,6 +62,7 @@ TOOL_GROUPS = {
     "Convert": [
         "PDF to Word",
         "Word to PDF",
+        "EPUB to PDF",
         "Batch PDF to Word",
         "Images to PDF",
         "PDF to Images",
@@ -106,6 +107,7 @@ TOOL_DESCRIPTIONS = {
     "Compress PDF": "Shrink large PDFs and see the size saved.",
     "PDF Information": "Check page count, file size and metadata.",
     "Word to PDF": "Turn a Word document into a PDF.",
+    "EPUB to PDF": "Turn an e-book (EPUB) into a PDF.",
     "PDF to Images": "Save PDF pages as PNG or JPG pictures.",
     "Extract Text": "Pull the text out of a PDF into a text file.",
     "OCR Scanned PDF": "Make scanned pages searchable and selectable.",
@@ -128,6 +130,7 @@ TOOL_KEYWORDS = {
     "Compress PDF": "reduce shrink smaller size optimize",
     "PDF Information": "details metadata properties pages",
     "Word to PDF": "docx doc convert document",
+    "EPUB to PDF": "epub ebook e-book book kindle reader convert",
     "PDF to Images": "png jpg jpeg picture photo export convert",
     "Extract Text": "txt copy words convert",
     "OCR Scanned PDF": "scan recognize searchable hindi english text",
@@ -150,6 +153,7 @@ TOOL_ICONS = {
     "Compress PDF": '<path d="M4 14h6v6"/><path d="M20 10h-6V4"/><path d="m14 10 7-7"/><path d="m3 21 7-7"/>',
     "PDF Information": '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
     "Word to PDF": '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/>',
+    "EPUB to PDF": '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M12 7v6"/><path d="m9 10 3 3 3-3"/>',
     "PDF to Images": '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="m21 15-4-4L7 19"/>',
     "Extract Text": '<path d="M4 7V5h16v2"/><path d="M12 5v14"/><path d="M9 19h6"/>',
     "OCR Scanned PDF": '<path d="M3 7V4h3"/><path d="M18 4h3v3"/><path d="M21 17v3h-3"/><path d="M6 20H3v-3"/><path d="M7 9h10"/><path d="M7 12h10"/><path d="M7 15h6"/>',
@@ -542,6 +546,48 @@ def convert_word_to_pdf(data):
             raise PdfFileError(WORD_UNREADABLE_MESSAGE)
 
         return pdf_path.read_bytes()
+
+
+EPUB_PAGE_SIZES = {
+    "A4": "a4",
+    "A5 (book size)": "a5",
+    "Letter": "letter",
+}
+MAX_EPUB_MEGABYTES = 50
+EPUB_UNREADABLE_MESSAGE = (
+    "This file can't be read as an EPUB e-book. "
+    "It may be damaged, copy-protected (DRM), or not a real EPUB."
+)
+
+
+def convert_epub_to_pdf(data, page_size="a4", font_size=11):
+    """Lay out an EPUB with PyMuPDF and save it as a PDF, keeping its contents list."""
+    if not zipfile.is_zipfile(io.BytesIO(data)):
+        raise PdfFileError(EPUB_UNREADABLE_MESSAGE)
+
+    try:
+        book = pymupdf.open(stream=data, filetype="epub")
+        book.layout(rect=pymupdf.paper_rect(page_size), fontsize=font_size)
+
+        if book.page_count == 0:
+            raise PdfFileError(EPUB_UNREADABLE_MESSAGE)
+
+        pdf = pymupdf.open("pdf", book.convert_to_pdf())
+
+        try:
+            toc = book.get_toc(simple=True)
+            if toc:
+                pdf.set_toc(toc)
+        except Exception:
+            pass  # a missing contents list is not worth failing the conversion
+
+        return pdf.tobytes(garbage=3, deflate=True)
+
+    except PdfFileError:
+        raise
+
+    except Exception as error:
+        raise PdfFileError(EPUB_UNREADABLE_MESSAGE) from error
 
 
 def word_file_name(pdf_name):
@@ -2536,6 +2582,89 @@ elif selected_tool == "Word to PDF":
                         facts=(
                             ("Pages", pdf_page_count(output)),
                             ("Word size", size_text(file.size)),
+                            ("PDF size", size_text(len(output))),
+                        )
+                    )
+
+                show_result(source)
+
+                result = st.session_state.get("tool_result")
+
+                if result and result["source"] == source and result["data"]:
+                    show_page_previews(result["data"], [(0, 0)])
+
+
+# ==========================================
+# EPUB TO PDF
+# ==========================================
+
+elif selected_tool == "EPUB to PDF":
+    render_tool_header(
+        "EPUB to PDF",
+        "Turn an e-book (EPUB) into a PDF."
+    )
+
+    tool_step("Upload your EPUB")
+
+    file = st.file_uploader(
+        "Upload EPUB",
+        type=["epub"],
+        key="epub_to_pdf_upload",
+        label_visibility="collapsed"
+    )
+
+    if file:
+        with tool_errors("Conversion"):
+            st.caption(size_text(file.size))
+
+            source = result_source([file])
+
+            if file.size > MAX_EPUB_MEGABYTES * 1024 * 1024:
+                st.warning(
+                    f"Please use an e-book of {MAX_EPUB_MEGABYTES} MB or smaller."
+                )
+
+            else:
+                tool_step("Choose the page")
+
+                size_label = st.selectbox(
+                    "Page size",
+                    list(EPUB_PAGE_SIZES),
+                    key="epub_page_size",
+                )
+
+                font_size = st.slider(
+                    "Text size",
+                    min_value=8,
+                    max_value=18,
+                    value=11,
+                    key="epub_font_size",
+                )
+
+                st.caption(
+                    "Books that are copy-protected (DRM) can't be converted. "
+                    "Hindi text depends on the fonts this service has."
+                )
+
+                tool_step("Convert")
+
+                if st.button("Convert to PDF", type="primary", width="stretch"):
+                    data = file.getvalue()
+
+                    with st.spinner("Converting to PDF. This can take a minute..."):
+                        output = convert_epub_to_pdf(
+                            data, EPUB_PAGE_SIZES[size_label], font_size
+                        )
+
+                    save_result(
+                        source,
+                        "Your PDF is ready.",
+                        "Download PDF",
+                        output,
+                        f"{file_stem(file.name)}.pdf",
+                        facts=(
+                            ("Pages", pdf_page_count(output)),
+                            ("EPUB size", size_text(file.size)),
                             ("PDF size", size_text(len(output))),
                         )
                     )
