@@ -1492,14 +1492,14 @@ def render_about():
     st.markdown(
         f"""
 **What it is.** {len(TOOLS)} tools for converting, organizing and improving
-PDFs, in one place. There is no account to create and nothing to install.
+PDFs and photos, in one place. There is no account to create and nothing to install.
 
 **Who it's for.** Anyone who needs a quick PDF job done: students, office
 staff, small businesses and anyone handling paperwork.
 
-**How it's built.** It's an independent project written in Python and hosted
-on Streamlit Community Cloud. It relies on open-source libraries including
-PyMuPDF, pypdf, pdf2docx, Pillow, LibreOffice and the Tesseract OCR engine.
+**How it's built.** It's an independent project written in Python with
+Streamlit, running on its own cloud server (Oracle Cloud). It relies on
+open-source libraries including PyMuPDF, pypdf, pdf2docx, Pillow, LibreOffice and the Tesseract OCR engine.
 """
     )
 
@@ -1530,13 +1530,14 @@ session is open.
 #### Accounts, ads and tracking
 The app has no accounts and no ads, and it adds no tracking of its own.
 
-#### The hosting service
-The app runs on Streamlit Community Cloud, a shared public service with its own
-technical logs and policies. The app's own error logs may include a file's name,
-but not its contents.
+#### The server
+The app runs on a server rented from Oracle Cloud. The server keeps ordinary web
+logs (IP address, time, page asked for and browser type), which are also used to
+count visits. The app's own error logs may include a file's name, but not its
+contents.
 
 #### Sensitive documents
-Because this is a public cloud service, please avoid uploading highly
+Because this is a public website, please avoid uploading highly
 confidential documents, such as identity papers, bank statements or medical records.
 """
     )
@@ -1551,11 +1552,6 @@ FAQ_ITEMS = [
         "How large can my files be?",
         "Up to 50 MB per file. Large files take longer, and OCR handles "
         f"up to {MAX_OCR_PAGES} pages at a time."
-    ),
-    (
-        "Why was the site slow to open?",
-        "The free hosting puts the app to sleep when nobody has used it for a "
-        "while. The first visitor after that may wait while it wakes up."
     ),
     (
         "Why does my Word document look a little different as a PDF?",
