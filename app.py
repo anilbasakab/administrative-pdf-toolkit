@@ -1,6 +1,6 @@
 
 import streamlit as st
-from PIL import Image, ImageOps, ImageEnhance
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageOps
 from pathlib import Path
 from contextlib import contextmanager
 import base64
@@ -66,6 +66,7 @@ TOOL_GROUPS = {
         "Batch PDF to Word",
         "Images to PDF",
         "PDF to Images",
+        "Photo for Social Media",
         "Extract Text",
         "OCR Scanned PDF",
     ],
@@ -110,6 +111,7 @@ TOOL_DESCRIPTIONS = {
     "EPUB to PDF": "Turn an e-book (EPUB) into a PDF.",
     "PDF to Images": "Save PDF pages as PNG or JPG pictures.",
     "Extract Text": "Pull the text out of a PDF into a text file.",
+    "Photo for Social Media": "Fit a photo to WhatsApp or Instagram sizes.",
     "OCR Scanned PDF": "Make scanned pages searchable and selectable.",
     "Delete Pages": "Remove the pages you don't want.",
     "Reorder Pages": "Drag pages into the order you want.",
@@ -133,6 +135,7 @@ TOOL_KEYWORDS = {
     "EPUB to PDF": "epub ebook e-book book kindle reader convert",
     "PDF to Images": "png jpg jpeg picture photo export convert",
     "Extract Text": "txt copy words convert",
+    "Photo for Social Media": "whatsapp dp status wallpaper instagram post story reel resize crop image picture background",
     "OCR Scanned PDF": "scan recognize searchable hindi english text",
     "Delete Pages": "remove erase",
     "Reorder Pages": "arrange sort move drag order rearrange",
@@ -155,6 +158,7 @@ TOOL_ICONS = {
     "Word to PDF": '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/>',
     "EPUB to PDF": '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M12 7v6"/><path d="m9 10 3 3 3-3"/>',
     "PDF to Images": '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="m21 15-4-4L7 19"/>',
+    "Photo for Social Media": '<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><path d="M17 7h.01"/>',
     "Extract Text": '<path d="M4 7V5h16v2"/><path d="M12 5v14"/><path d="M9 19h6"/>',
     "OCR Scanned PDF": '<path d="M3 7V4h3"/><path d="M18 4h3v3"/><path d="M21 17v3h-3"/><path d="M6 20H3v-3"/><path d="M7 9h10"/><path d="M7 12h10"/><path d="M7 15h6"/>',
     "Delete Pages": '<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v5"/><path d="M14 11v5"/>',
@@ -313,13 +317,17 @@ OCR_LANGUAGES = {
     "Hindi": "hin",
     "English and Hindi": "eng+hin",
 }
+# Listed row by row, as they sit on the page
 NUMBER_POSITIONS = [
-    "Bottom center",
-    "Bottom right",
-    "Bottom left",
+    "Top left",
     "Top center",
     "Top right",
-    "Top left",
+    "Middle left",
+    "Center of page",
+    "Middle right",
+    "Bottom left",
+    "Bottom center",
+    "Bottom right",
 ]
 NUMBER_STYLES = ["1", "Page 1", "Page 1 of 10"]
 WATERMARK_COLORS = {
@@ -785,7 +793,12 @@ def add_page_numbers(data, position, style, first_number, preview=False):
         else:
             x = (rect.width - width) / 2
 
-        y = PAGE_MARGIN + size if "Top" in position else rect.height - PAGE_MARGIN
+        if position.startswith("Top"):
+            y = PAGE_MARGIN + size
+        elif position.startswith("Bottom"):
+            y = rect.height - PAGE_MARGIN
+        else:
+            y = (rect.height + size) / 2
 
         page.insert_text(
             pymupdf.Point(x, y) * page.derotation_matrix,
@@ -1042,6 +1055,138 @@ def image_preview(data, mode):
 
     except Exception:
         return None
+
+
+# Width and height in pixels
+SOCIAL_SIZES = {
+    "WhatsApp DP (1080 x 1080)": (1080, 1080),
+    "WhatsApp Status (1080 x 1920)": (1080, 1920),
+    "Phone / WhatsApp wallpaper (1080 x 2400)": (1080, 2400),
+    "Instagram post, square (1080 x 1080)": (1080, 1080),
+    "Instagram post, portrait (1080 x 1350)": (1080, 1350),
+    "Instagram post, landscape (1080 x 566)": (1080, 566),
+    "Instagram Story / Reel cover (1080 x 1920)": (1080, 1920),
+}
+SOCIAL_BACKGROUNDS = [
+    "Blurred photo",
+    "Colour from the photo",
+    "White",
+    "Black",
+    "My own colour",
+]
+
+
+def open_photo(data):
+    """Open an uploaded picture the right way up, or raise a message for the user."""
+    try:
+        with Image.open(io.BytesIO(data)) as source:
+            if source.width * source.height > MAX_IMAGE_PIXELS:
+                raise PdfFileError("This picture is too large. Please use a smaller one.")
+
+            return to_rgb(ImageOps.exif_transpose(source))
+
+    except PdfFileError:
+        raise
+
+    except Exception as error:
+        raise PdfFileError("This file can't be read as a picture.") from error
+
+
+def place_photo(photo, frame, scale, across, down):
+    """Return the visible part of the scaled photo and its box inside the frame.
+
+    Only the part that shows is resized, so a long panorama can't use up memory.
+    """
+    width, height = frame
+    new_width = max(1, round(photo.width * scale))
+    new_height = max(1, round(photo.height * scale))
+    left = round((width - new_width) * across / 100)
+    top = round((height - new_height) * down / 100)
+    box = (
+        max(0, left),
+        max(0, top),
+        min(width, left + new_width),
+        min(height, top + new_height),
+    )
+    part = photo.resize(
+        (box[2] - box[0], box[3] - box[1]),
+        Image.LANCZOS,
+        box=(
+            (box[0] - left) * photo.width / new_width,
+            (box[1] - top) * photo.height / new_height,
+            (box[2] - left) * photo.width / new_width,
+            (box[3] - top) * photo.height / new_height,
+        ),
+    )
+    return part, box
+
+
+def social_background(photo, frame, style, colour):
+    if style == "Blurred photo":
+        # Blurring a small copy and enlarging it is much faster
+        small = (max(1, frame[0] // 8), max(1, frame[1] // 8))
+        blurred = ImageOps.fit(photo, small).filter(ImageFilter.GaussianBlur(5))
+        return ImageEnhance.Brightness(blurred.resize(frame, Image.BICUBIC)).enhance(0.8)
+
+    if style == "Colour from the photo":
+        pixels = np.asarray(photo.resize((64, 64)))
+        edges = np.concatenate([pixels[0], pixels[-1], pixels[:, 0], pixels[:, -1]])
+        colour = tuple(int(value) for value in np.median(edges, axis=0))
+
+    elif style == "White":
+        colour = "white"
+
+    elif style == "Black":
+        colour = "black"
+
+    return Image.new("RGB", frame, colour)
+
+
+def soft_edge_mask(frame, box, fade):
+    """Fade the photo's edges, except where they meet the edge of the frame."""
+    left, top, right, bottom = box
+    mask = Image.new("L", (frame[0] + 4 * fade, frame[1] + 4 * fade), 0)
+    ImageDraw.Draw(mask).rectangle(
+        (
+            (left + fade if left > 0 else -2 * fade) + 2 * fade,
+            (top + fade if top > 0 else -2 * fade) + 2 * fade,
+            (right - fade if right < frame[0] else frame[0] + 2 * fade) + 2 * fade,
+            (bottom - fade if bottom < frame[1] else frame[1] + 2 * fade) + 2 * fade,
+        ),
+        fill=255,
+    )
+    mask = mask.filter(ImageFilter.GaussianBlur(fade / 2))
+    return mask.crop(tuple(value + 2 * fade for value in box))
+
+
+def make_social_image(
+    photo, frame, fill_frame, size, across, down,
+    background="Blurred photo", colour="#1D4ED8", soft_edges=True
+):
+    """Fit a photo into a frame: cropped to fill it, or whole on a background."""
+    fit = max if fill_frame else min
+    scale = fit(frame[0] / photo.width, frame[1] / photo.height) * size / 100
+    part, box = place_photo(photo, frame, scale, across, down)
+
+    if fill_frame:
+        canvas = Image.new("RGB", frame, "white")
+    else:
+        canvas = social_background(photo, frame, background, colour)
+
+    mask = None
+
+    if soft_edges and not fill_frame:
+        mask = soft_edge_mask(frame, box, max(2, min(part.size) // 25))
+
+    canvas.paste(part, box[:2], mask)
+    return canvas
+
+
+def circle_view(image):
+    """How a WhatsApp DP looks once the corners are cut off."""
+    mask = Image.new("L", image.size, 0)
+    ImageDraw.Draw(mask).ellipse((0, 0, image.width - 1, image.height - 1), fill=255)
+    return Image.composite(image, Image.new("RGB", image.size, "#E5E7EB"), mask)
 
 
 def parse_page_ranges(text, total_pages):
@@ -2678,6 +2823,112 @@ elif selected_tool == "EPUB to PDF":
 
 
 # ==========================================
+# PHOTO FOR SOCIAL MEDIA
+# ==========================================
+
+elif selected_tool == "Photo for Social Media":
+    render_tool_header(
+        "Photo for Social Media",
+        "Fit a photo to WhatsApp or Instagram sizes without losing its sides."
+    )
+
+    tool_step("Upload your photo")
+
+    file = st.file_uploader(
+        "Upload photo",
+        type=["jpg", "jpeg", "png", "webp"],
+        key="social_photo_upload",
+        label_visibility="collapsed"
+    )
+
+    if file:
+        with tool_errors("Making the picture"):
+            photo = open_photo(file.getvalue())
+
+            st.caption(f"{photo.width} x {photo.height} pixels, {size_text(file.size)}")
+
+            tool_step("Choose the size and look")
+
+            size_label = st.selectbox("Make it for", list(SOCIAL_SIZES), key="social_size")
+            frame = SOCIAL_SIZES[size_label]
+
+            fill_frame = st.radio(
+                "Fit",
+                ["Keep the whole photo", "Fill the frame (cuts the extra)"],
+                horizontal=True,
+                key="social_fit",
+            ).startswith("Fill")
+
+            background = "Blurred photo"
+            colour = "#1D4ED8"
+            soft_edges = False
+
+            if fill_frame:
+                size = st.slider("Zoom (%)", 100, 250, 100, key="social_zoom")
+
+            else:
+                background = st.radio(
+                    "Background for the empty space",
+                    SOCIAL_BACKGROUNDS,
+                    horizontal=True,
+                    key="social_background",
+                )
+
+                if background == "My own colour":
+                    colour = st.color_picker("Colour", colour, key="social_colour")
+
+                size = st.slider("Photo size (%)", 40, 100, 100, key="social_photo_size")
+                soft_edges = st.checkbox("Soft edges", value=True, key="social_soft")
+
+            left_column, right_column = st.columns(2)
+            across = left_column.slider("Move left or right", 0, 100, 50, key="social_across")
+            down = right_column.slider("Move up or down", 0, 100, 50, key="social_down")
+
+            picture = make_social_image(
+                photo, frame, fill_frame, size, across, down,
+                background, colour, soft_edges
+            )
+
+            preview = picture.copy()
+            preview.thumbnail((360, 520))
+
+            if size_label.startswith("WhatsApp DP"):
+                left_column, right_column = st.columns(2)
+                left_column.image(preview, caption="The saved picture")
+                right_column.image(circle_view(preview), caption="How WhatsApp shows it")
+
+            else:
+                st.image(preview, caption="Preview")
+
+            source = result_source(
+                [file], size_label, fill_frame, size, across, down,
+                background, colour, soft_edges
+            )
+
+            tool_step("Create")
+
+            if st.button("Create picture", type="primary", width="stretch"):
+                buffer = io.BytesIO()
+                picture.save(buffer, format="JPEG", quality=92)
+                output = buffer.getvalue()
+
+                save_result(
+                    source,
+                    "Your picture is ready.",
+                    "Download picture",
+                    output,
+                    f"{file_stem(file.name)}_{frame[0]}x{frame[1]}.jpg",
+                    mime="image/jpeg",
+                    facts=(
+                        ("Size in pixels", f"{frame[0]} x {frame[1]}"),
+                        ("File size", size_text(len(output))),
+                    )
+                )
+
+            show_result(source)
+
+
+# ==========================================
 # 10. DELETE PAGES
 # ==========================================
 
@@ -2879,7 +3130,13 @@ elif selected_tool == "Add Page Numbers":
 
             tool_step("Choose the style")
 
-            position = st.selectbox("Position", NUMBER_POSITIONS)
+            position = st.radio(
+                "Where to put the number",
+                NUMBER_POSITIONS,
+                index=NUMBER_POSITIONS.index("Bottom center"),
+                horizontal=True,
+                key="page_numbers_position",
+            )
             number_style = st.selectbox("Style", NUMBER_STYLES)
             first_number = st.number_input(
                 "First number",
