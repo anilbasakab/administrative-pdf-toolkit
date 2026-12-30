@@ -50,11 +50,14 @@ st.markdown(
 
 LOGO_SVG = (
     '<svg viewBox="0 0 40 40" role="img" aria-label="AB PDF Toolkit logo">'
-    '<rect width="40" height="40" rx="10" fill="#1D4ED8"/>'
-    '<path d="M12 6h12l7 7v19a2 2 0 0 1-2 2H12a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z" fill="#FFFFFF"/>'
-    '<path d="M24 6v7h7z" fill="#BFD0FF"/>'
-    '<text x="20.5" y="28" text-anchor="middle" font-family="Arial, sans-serif" '
-    'font-size="11" font-weight="700" fill="#1D4ED8">AB</text>'
+    '<rect width="40" height="40" rx="9" fill="#173B8F"/>'
+    '<g fill="none" stroke-width="3" stroke-linecap="round">'
+    '<path d="M6.8 17.7A13.4 13.4 0 0 1 31 12.3" stroke="#FBBF24"/>'
+    '<path d="M33.2 22.3A13.4 13.4 0 0 1 9 27.7" stroke="#7DD3FC"/>'
+    '</g>'
+    '<path d="M28.1 14.4 34.7 9.9 34.5 18.6Z" fill="#FBBF24"/>'
+    '<path d="M11.9 25.6 5.3 30.1 5.5 21.4Z" fill="#7DD3FC"/>'
+    '<path d="M16 13h9.2v3.4h-5.8v2.2h4.1V22h-4.1v5H16z" fill="#FFFFFF"/>'
     "</svg>"
 )
 
